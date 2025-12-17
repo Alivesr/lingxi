@@ -56,14 +56,10 @@
     >
       <el-upload
         ref="uploadRef"
-        :action="uploadUrl"
         :auto-upload="false"
         :on-change="handleFileChange"
-        :on-success="handleUploadSuccess"
-        :on-error="handleUploadError"
         :accept="acceptedFileTypes"
         drag
-        multiple
       >
         <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
         <div class="el-upload__text">将文件拖到此处，或<em>点击上传</em></div>
@@ -78,8 +74,8 @@
       <template #footer>
         <span class="dialog-footer">
           <el-button @click="uploadDialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="submitUpload" :loading="uploading">
-            {{ uploading ? "分析中..." : "开始分析" }}
+          <el-button type="primary" @click="submitUpload" :loading="isLoading">
+            {{ isLoading ? "分析中..." : "开始分析" }}
           </el-button>
         </span>
       </template>
@@ -88,21 +84,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
-import { ElMessage } from "element-plus";
-import type { UploadInstance } from "element-plus";
+import { ref, computed, watch } from 'vue';
+import { ElMessage } from 'element-plus';
+import type { UploadInstance, UploadRawFile } from 'element-plus';
+import { useVisualizationStore } from './stores/visualization';
 
-// 上传相关状态
+const visualizationStore = useVisualizationStore();
+
+// 对话框可见性
 const uploadDialogVisible = ref(false);
-const uploading = ref(false);
 const uploadRef = ref<UploadInstance>();
-const uploadUrl = "http://localhost:3000/api/code/analyze/file";
+
+// 从 store 获取加载状态
+const isLoading = computed(() => visualizationStore.isLoading);
 
 // 支持的文件类型
 const acceptedFileTypes = ".js,.jsx,.ts,.tsx,.vue,.java,.py,.cpp,.c,.h,.cs,.go,.php,.rb,.swift,.kt";
 
 // 显示上传对话框
 const showUploadDialog = () => {
+  visualizationStore.resetState(); // 重置状态以进行新的上传
   uploadDialogVisible.value = true;
 };
 
@@ -112,43 +113,43 @@ const handleCloseUpload = () => {
   uploadRef.value?.clearFiles();
 };
 
-// 文件选择变化
-const handleFileChange = (file: any) => {
-  console.log("File selected:", file.name);
-};
-
 // 提交上传
 const submitUpload = () => {
-  if (!uploadRef.value) return;
+  // el-upload 组件实例通过 fileList 属性暴露文件列表
+  const fileList = (uploadRef.value as any)?.fileList;
+  if (!fileList || fileList.length === 0) {
+    ElMessage.warning('请选择要上传的文件');
+    return;
+  }
 
-  uploading.value = true;
-  uploadRef.value.submit();
+  // 我们只处理第一个文件，因为后端目前只支持单文件分析
+  const fileToUpload = fileList[0].raw as UploadRawFile;
+  if (fileToUpload) {
+    visualizationStore.uploadAndAnalyzeFile(fileToUpload);
+  }
 };
 
-// 上传成功
-const handleUploadSuccess = (response: any) => {
-  uploading.value = false;
-  uploadDialogVisible.value = false;
+// 监听分析完成状态，完成后自动关闭对话框
+watch(
+  () => visualizationStore.analysisCompleted,
+  (completed) => {
+    if (completed) {
+      // 延迟关闭，让用户看到成功消息
+      setTimeout(() => {
+        handleCloseUpload();
+      }, 1500);
+    }
+  }
+);
 
-  ElMessage.success({
-    message: "文件分析完成！",
-    duration: 3000,
-  });
-
-  console.log("Upload success:", response);
-  uploadRef.value?.clearFiles();
-};
-
-// 上传失败
-const handleUploadError = (error: any) => {
-  uploading.value = false;
-
-  ElMessage.error({
-    message: "文件上传失败，请重试",
-    duration: 3000,
-  });
-
-  console.error("Upload error:", error);
+// 监听上传组件中的文件列表，以确保我们只处理一个文件
+const handleFileChange = (file: any, fileList: any[]) => {
+  if (fileList.length > 1) {
+    // 如果用户尝试添加多个文件，则只保留最新的一个
+    uploadRef.value?.clearFiles();
+    uploadRef.value?.handleStart(file.raw);
+    ElMessage.info('当前仅支持单文件分析，已保留最新选择的文件。');
+  }
 };
 </script>
 

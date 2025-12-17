@@ -43,7 +43,7 @@
 
           <div class="control-actions">
             <el-button type="success" @click="startAnalysis" :loading="analyzing">
-              <el-icon><Play /></el-icon>
+              <el-icon><VideoPlay /></el-icon>
               {{ analyzing ? "分析中..." : "开始分析" }}
             </el-button>
             <el-button @click="clearResults" :disabled="!hasResults">
@@ -308,9 +308,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { ElMessage } from "element-plus";
-import type { UploadInstance } from "element-plus";
+import type { UploadInstance, UploadRawFile } from "element-plus";
+import { codeAnalysisApi, documentationApi } from "../services/api.mock";
+import { useVisualizationStore } from "../stores/visualization";
 
 // 响应式数据
 const analysisMode = ref("file");
@@ -327,14 +329,15 @@ const overallQuality = ref(85);
 // 对话框状态
 const showElementDialog = ref(false);
 const showIssueDialog = ref(false);
-const selectedElement = ref(null);
-const selectedIssue = ref(null);
+const selectedElement = ref<any>(null);
+const selectedIssue = ref<any>(null);
 const elementDocumentation = ref("");
 
 // 上传相关
 const fileUploadRef = ref<UploadInstance>();
-const uploadUrl = "http://localhost:3000/api/code/analyze/file";
-const selectedFile = ref(null);
+const uploadUrl = "/api/code/analyze/file"; // Use relative path for Vite proxy
+const selectedFile = ref<UploadRawFile | null>(null);
+const visualizationStore = useVisualizationStore();
 
 // 分析结果数据
 const analysisResults = ref({
@@ -345,7 +348,7 @@ const analysisResults = ref({
 });
 
 // 模拟代码元素数据
-const codeElements = ref([
+const codeElements = ref<any[]>([
   {
     id: "1",
     name: "getUserInfo",
@@ -356,13 +359,13 @@ const codeElements = ref([
     complexity: 3,
     source: `function getUserInfo(userId: string): Promise<User> {
   if (!userId) {
-    throw new Error('User ID is required');
+    throw new Error('需要提供用户ID');
   }
 
   return database.findUser(userId)
     .then(user => {
       if (!user) {
-        throw new Error('User not found');
+        throw new Error('未找到用户');
       }
       return user;
     });
@@ -380,21 +383,21 @@ const codeElements = ref([
   constructor(private database: Database) {}
 
   async createUser(userData: UserData): Promise<User> {
-    // Implementation
+    // 实现
   }
 
   async updateUser(id: string, data: Partial<UserData>): Promise<User> {
-    // Implementation
+    // 实现
   }
 }`,
   },
 ]);
 
 // 模拟代码问题数据
-const codeIssues = ref([
+const codeIssues = ref<any[]>([
   {
     id: "1",
-    type: "SECURITY",
+    type: "安全",
     severity: "HIGH",
     message: "使用了不安全的eval()函数",
     filePath: "src/utils/parser.js",
@@ -403,7 +406,7 @@ const codeIssues = ref([
   },
   {
     id: "2",
-    type: "PERFORMANCE",
+    type: "性能",
     severity: "MEDIUM",
     message: "循环中存在不必要的DOM查询",
     filePath: "src/components/DataTable.vue",
@@ -481,7 +484,7 @@ const handleModeChange = () => {
 };
 
 const handleFileSelect = (file: any) => {
-  selectedFile.value = file;
+  selectedFile.value = file.raw;
 };
 
 const startAnalysis = async () => {
@@ -496,26 +499,99 @@ const startAnalysis = async () => {
   }
 
   analyzing.value = true;
+  hasResults.value = false;
 
   try {
-    // 模拟分析过程
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    if (analysisMode.value === "file") {
+      await visualizationStore.uploadAndAnalyzeFile(selectedFile.value as File);
+    } else {
+      // For project analysis, we might need a different store action
+      // For now, let's assume it follows a similar pattern or needs to be implemented
+      ElMessage.warning("项目分析功能正在开发中");
+      analyzing.value = false;
+      return;
+    }
 
-    // 更新结果
-    analysisResults.value = {
-      totalFiles: analysisMode.value === "file" ? 1 : 23,
-      totalElements: 156,
-      totalIssues: 8,
-      avgComplexity: 4.2,
-    };
-
-    hasResults.value = true;
-    ElMessage.success("代码分析完成！");
-  } catch (error) {
-    ElMessage.error("分析失败，请重试");
+    // The store now handles polling, so we can simplify this component
+    // We can watch the store's status to update the UI
+    const unwatch = watch(
+      () => visualizationStore.status,
+      (newStatus: string) => {
+        if (newStatus === "completed" || newStatus === "failed") {
+          analyzing.value = false;
+          if (newStatus === "completed" && visualizationStore.analysisId) {
+            fetchAnalysisResults(visualizationStore.analysisId);
+          }
+          unwatch(); // Stop watching once the process is finished
+        }
+      }
+    );
+  } catch (error: any) {
+    ElMessage.error(`分析失败: ${error.response?.data?.error || error.message}`);
     console.error("Analysis error:", error);
-  } finally {
     analyzing.value = false;
+  }
+};
+
+// This function is now handled by the store, so we can remove it or simplify it.
+/* const pollAnalysisStatus = async (analysisId: string) => {
+  const maxAttempts = 30;
+  let attempts = 0;
+
+  const poll = async () => {
+    if (attempts >= maxAttempts) {
+      ElMessage.warning("分析超时，请稍后在列表页查看结果");
+      analyzing.value = false;
+      return;
+    }
+
+    try {
+      const res = await codeAnalysisApi.getStatus(analysisId);
+      if (res.success && res.data) {
+        if (res.data.status === 'completed') {
+          ElMessage.success("分析完成！正在获取结果...");
+          await fetchAnalysisResults(analysisId);
+          analyzing.value = false;
+        } else if (res.data.status === 'failed') {
+          ElMessage.error(`分析失败: ${res.data.error}`);
+          analyzing.value = false;
+        } else {
+          attempts++;
+          setTimeout(poll, 3000);
+        }
+      } else {
+        throw new Error(res.error || '无法获取分析状态');
+      }
+    } catch (error) {
+      console.error("Status polling error:", error);
+      ElMessage.error("获取分析状态失败");
+      analyzing.value = false;
+    }
+  };
+
+  setTimeout(poll, 1000);
+}; */
+
+const fetchAnalysisResults = async (analysisId: string) => {
+  try {
+    const res = await codeAnalysisApi.getResults(analysisId);
+    if (res.success && res.data) {
+      const data = res.data;
+      analysisResults.value = {
+        totalFiles: data.stats.fileCount || 0,
+        totalElements: data.stats.elementCount || 0,
+        totalIssues: data.issues.length || 0,
+        avgComplexity: data.stats.avgComplexity || 0,
+      };
+      codeElements.value = data.elements || [];
+      codeIssues.value = data.issues || [];
+      hasResults.value = true;
+    } else {
+      throw new Error(res.error || "获取结果失败");
+    }
+  } catch (error) {
+    console.error("Fetch results error:", error);
+    ElMessage.error("获取分析结果失败");
   }
 };
 
@@ -565,14 +641,24 @@ const viewElementDetails = async (element: any) => {
 };
 
 const generateElementDoc = async (element: any) => {
-  ElMessage.info("正在生成文档...");
+  ElMessage.info("正在为 " + element.name + " 生成文档...");
 
   try {
-    // 模拟API调用
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    ElMessage.success("文档生成完成！");
-  } catch (error) {
-    ElMessage.error("文档生成失败");
+    const analysisId = visualizationStore.analysisId;
+    if (!analysisId) {
+      ElMessage.error("无有效的分析会话ID");
+      return;
+    }
+    // For now, let's assume we generate docs for the whole file/analysis
+    // A more specific API might be needed for single elements
+    const res = await documentationApi.generateDocumentation(analysisId);
+    if (res.success) {
+      ElMessage.success("文档已成功生成，请在文档页面查看。");
+    } else {
+      throw new Error(res.error || "文档生成请求失败");
+    }
+  } catch (error: any) {
+    ElMessage.error(`文档生成失败: ${error.message}`);
   }
 };
 

@@ -157,19 +157,23 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, nextTick } from "vue";
+import { ref, onMounted, nextTick, watch, computed } from "vue";
 import { ElMessage } from "element-plus";
-// import * as d3 from 'd3' // 如果使用D3.js
-// import { Network } from 'vis-network' // 如果使用vis-network
+import { visualizationApi, codeAnalysisApi } from "../services/api";
+import type { GraphData, GraphStats } from "../services/api.types";
+import { useVisualizationStore } from "../stores/visualization";
+import { Network } from 'vis-network/standalone/esm/vis-network.js';
+
+const visualizationStore = useVisualizationStore();
 
 // 响应式数据
 const loading = ref(false);
-const selectedGraphType = ref("function-calls");
-const layoutType = ref("force");
-const searchQuery = ref("");
-const showDetailPanel = ref(false);
-const selectedNode = ref(null);
-const nodeRelationships = ref([]);
+const selectedGraphType = ref<string>("function-calls");
+const layoutType = ref<string>("force");
+const searchQuery = ref<string>("");
+const showDetailPanel = ref<boolean>(false);
+const selectedNode = ref<any | null>(null);
+const nodeRelationships = ref<any[]>([]);
 const graphContainer = ref<HTMLElement>();
 
 // 图谱统计
@@ -181,7 +185,7 @@ const graphStats = ref({
 });
 
 // 图例配置
-const legends = {
+const legends: Record<string, Array<{ type: string; color: string; label: string }>> = {
   "function-calls": [
     { type: "function", color: "#409EFF", label: "函数" },
     { type: "class", color: "#67C23A", label: "类" },
@@ -209,26 +213,32 @@ const legends = {
 
 const currentLegend = ref(legends["function-calls"]);
 
-// 模拟图谱数据
-const mockGraphData = {
-  "function-calls": {
-    nodes: [
-      { id: 1, name: "getUserInfo", type: "function", filePath: "src/user.js", group: 1 },
-      { id: 2, name: "validateUser", type: "function", filePath: "src/validation.js", group: 1 },
-      { id: 3, name: "UserService", type: "class", filePath: "src/service.js", group: 2 },
-      { id: 4, name: "database", type: "variable", filePath: "src/db.js", group: 3 },
-    ],
-    edges: [
-      { from: 1, to: 2, label: "calls" },
-      { from: 1, to: 3, label: "uses" },
-      { from: 3, to: 4, label: "accesses" },
-    ],
-  },
-};
+// 图谱数据
+const graphData = ref<GraphData>({
+  nodes: [],
+  edges: []
+});
+
+// 当前分析ID - 从store获取
+const analysisId = computed(() => visualizationStore.analysisId);
+
+// 监听分析ID变化
+watch(() => visualizationStore.analysisId, (newId) => {
+  if (newId && visualizationStore.analysisCompleted) {
+    loadGraphData();
+  }
+});
+
+// 监听分析完成状态
+watch(() => visualizationStore.analysisCompleted, (completed) => {
+  if (completed && analysisId.value) {
+    loadGraphData();
+  }
+});
 
 // 处理图谱类型变化
 const handleGraphTypeChange = () => {
-  currentLegend.value = legends[selectedGraphType.value];
+  currentLegend.value = legends[selectedGraphType.value as keyof typeof legends] || legends["function-calls"];
   loadGraphData();
 };
 
@@ -260,73 +270,180 @@ const loadGraphData = async () => {
   loading.value = true;
 
   try {
-    // 模拟API调用
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const effectiveAnalysisId = analysisId.value || 'mock-demo-id';
+    if (!effectiveAnalysisId) {
+      ElMessage.warning("请先上传代码文件进行分析");
+      return;
+    }
 
-    // 更新统计信息
-    const data = mockGraphData[selectedGraphType.value] || mockGraphData["function-calls"];
-    graphStats.value = {
-      nodeCount: data.nodes.length,
-      edgeCount: data.edges.length,
-      componentCount: 1,
-      maxDepth: 3,
-    };
+    // 获取图谱统计信息
+    const statsResponse = await visualizationApi.getStats(effectiveAnalysisId);
+    if (statsResponse.success && statsResponse.data) {
+      graphStats.value = statsResponse.data;
+    }
+
+    // 根据选择的图谱类型生成对应的图谱
+    let graphResponse;
+    switch (selectedGraphType.value) {
+      case "function-calls":
+        // 这里需要根据实际的文件路径，暂时使用分析ID
+        graphResponse = await visualizationApi.generateKnowledgeGraph(
+          effectiveAnalysisId, 
+          "call-graph", 
+          "d3"
+        );
+        break;
+      case "class-hierarchy":
+        graphResponse = await visualizationApi.generateClassDiagram(
+          "./", // 这里应该是实际的项目路径
+          false
+        );
+        break;
+      case "dependencies":
+        graphResponse = await visualizationApi.generateDependencyGraph(
+          "./", // 这里应该是实际的项目路径
+          true
+        );
+        break;
+      case "full-graph":
+      default:
+        graphResponse = await visualizationApi.generateKnowledgeGraph(
+          effectiveAnalysisId, 
+          "dependency", 
+          "d3"
+        );
+        break;
+    }
+
+    if (graphResponse.success && graphResponse.data) {
+      graphData.value = graphResponse.data;
+      
+      // 更新统计信息
+      graphStats.value = {
+        nodeCount: graphResponse.data.nodes?.length || 0,
+        edgeCount: graphResponse.data.edges?.length || 0,
+        componentCount: 1,
+        maxDepth: 3,
+      };
+    }
 
     // 渲染图谱
     renderGraph();
-  } catch (error) {
-    ElMessage.error("加载图谱数据失败");
+  } catch (error: any) {
     console.error("Failed to load graph data:", error);
+    ElMessage.error(`加载图谱数据失败: ${error.response?.data?.error || error.message}`);
   } finally {
     loading.value = false;
   }
 };
+
+let networkInstance: Network | null = null;
 
 // 渲染图谱
 const renderGraph = () => {
   if (!graphContainer.value) return;
 
   // 清空容器
+  if (networkInstance) {
+    networkInstance.destroy();
+  }
   graphContainer.value.innerHTML = "";
 
-  // 这里应该使用实际的图谱渲染库
-  // 例如 D3.js, vis-network, 或其他图谱库
+  if (!graphData.value.nodes || graphData.value.nodes.length === 0) {
+    const noDataDiv = document.createElement("div");
+    noDataDiv.style.cssText = `
+      width: 100%; height: 500px; background: #f5f7fa; border: 2px dashed #dcdfe6;
+      display: flex; align-items: center; justify-content: center; 
+      font-size: 16px; color: #909399; border-radius: 8px;
+    `;
+    noDataDiv.textContent = "暂无图谱数据，请先上传代码文件";
+    graphContainer.value.appendChild(noDataDiv);
+    return;
+  }
 
-  // 模拟图谱渲染
-  const mockCanvas = document.createElement("div");
-  mockCanvas.style.width = "100%";
-  mockCanvas.style.height = "500px";
-  mockCanvas.style.background = "#f5f7fa";
-  mockCanvas.style.border = "2px dashed #dcdfe6";
-  mockCanvas.style.display = "flex";
-  mockCanvas.style.alignItems = "center";
-  mockCanvas.style.justifyContent = "center";
-  mockCanvas.style.fontSize = "16px";
-  mockCanvas.style.color = "#909399";
-  mockCanvas.textContent = `${selectedGraphType.value} 图谱渲染区域 (开发中)`;
+  const nodes = graphData.value.nodes.map((node: any) => ({
+    id: node.id,
+    label: node.name,
+    group: node.type,
+    title: `Type: ${node.type}`
+  }));
 
-  // 添加点击事件模拟
-  mockCanvas.addEventListener("click", (e) => {
-    // 模拟节点选择
-    selectedNode.value = {
-      name: "getUserInfo",
-      type: "function",
-      filePath: "src/user.js",
-      startLine: 10,
-      endLine: 25,
-      source:
-        "function getUserInfo(userId) {\n  // 获取用户信息\n  return database.findUser(userId);\n}",
-    };
+  const edges = graphData.value.edges.map((edge: any) => ({
+    from: edge.from,
+    to: edge.to,
+    label: edge.label,
+    arrows: 'to'
+  }));
 
-    nodeRelationships.value = [
-      { id: 1, type: "CALLS", targetName: "validateUser" },
-      { id: 2, type: "USES", targetName: "UserService" },
-    ];
+  const data = { nodes, edges };
 
-    showDetailPanel.value = true;
+  const options = {
+    layout: {
+      hierarchical: layoutType.value === 'hierarchical' ? {
+        direction: 'UD',
+        sortMethod: 'directed'
+      } : false,
+    },
+    nodes: {
+      shape: 'dot',
+      size: 16,
+      font: {
+        size: 14,
+        color: '#333'
+      },
+      borderWidth: 2,
+    },
+    edges: {
+      width: 1,
+      color: '#999',
+      smooth: {
+        enabled: true,
+        type: 'cubicBezier',
+        roundness: 0.5
+      }
+    },
+    physics: {
+      enabled: layoutType.value === 'force',
+      forceAtlas2Based: {
+        gravitationalConstant: -50,
+        centralGravity: 0.01,
+        springLength: 230,
+        springConstant: 0.08
+      },
+      maxVelocity: 50,
+      minVelocity: 0.1,
+      solver: 'forceAtlas2Based',
+      stabilization: {
+        iterations: 150
+      }
+    },
+    interaction: {
+      hover: true,
+      tooltipDelay: 200
+    }
+  };
+
+  networkInstance = new Network(graphContainer.value, data, options);
+
+  networkInstance.on('click', (params) => {
+    if (params.nodes.length > 0) {
+      const nodeId = params.nodes[0];
+      const node = graphData.value.nodes.find((n: any) => n.id === nodeId);
+      if (node) {
+        selectedNode.value = node;
+        nodeRelationships.value = graphData.value.edges
+          .filter((edge: any) => edge.from === nodeId || edge.to === nodeId)
+          .map((rel: any) => ({
+            id: `${rel.from}-${rel.to}`,
+            type: rel.label?.toUpperCase() || 'RELATED',
+            targetName: rel.from === nodeId
+              ? graphData.value.nodes.find((n: any) => n.id === rel.to)?.name || 'Unknown'
+              : graphData.value.nodes.find((n: any) => n.id === rel.from)?.name || 'Unknown',
+          }));
+        showDetailPanel.value = true;
+      }
+    }
   });
-
-  graphContainer.value.appendChild(mockCanvas);
 };
 
 // 获取关系标签类型
@@ -342,18 +459,35 @@ const getRelationshipTagType = (type: string) => {
 };
 
 // 生成节点文档
-const generateNodeDoc = () => {
-  ElMessage.info("文档生成功能开发中...");
+const generateNodeDoc = async () => {
+  if (!selectedNode.value) return;
+  
+  try {
+    ElMessage.info("文档生成功能开发中...");
+    // TODO: 调用文档生成API
+    // const response = await documentationApi.generateDocumentation(currentAnalysisId.value);
+  } catch (error) {
+    ElMessage.error("文档生成失败");
+  }
 };
 
 // 分析节点安全性
-const analyzeNodeSecurity = () => {
-  ElMessage.info("安全分析功能开发中...");
+const analyzeNodeSecurity = async () => {
+  if (!selectedNode.value) return;
+  
+  try {
+    ElMessage.info("安全分析功能开发中...");
+    // TODO: 调用安全分析API
+    // const response = await securityApi.scanSecurity(currentAnalysisId.value);
+  } catch (error) {
+    ElMessage.error("安全分析失败");
+  }
 };
 
 // 组件挂载
 onMounted(async () => {
   await nextTick();
+  // For demonstration, load data directly on mount
   loadGraphData();
 });
 </script>

@@ -44,7 +44,7 @@
 
           <div class="control-actions">
             <el-button type="primary" @click="generateDocumentation" :loading="generating">
-              <el-icon><Magic /></el-icon>
+              <el-icon><MagicStick /></el-icon>
               {{ generating ? "生成中..." : "生成文档" }}
             </el-button>
             <el-button @click="clearDocumentation" :disabled="!hasDocumentation">
@@ -282,6 +282,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { ElMessage } from "element-plus";
+import { marked } from "marked";
 
 // 响应式数据
 const docMode = ref("element");
@@ -315,10 +316,10 @@ const treeProps = {
 
 // 可用的代码元素
 const availableElements = ref([
-  { id: "1", name: "getUserInfo", type: "FUNCTION" },
-  { id: "2", name: "UserService", type: "CLASS" },
-  { id: "3", name: "validateEmail", type: "FUNCTION" },
-  { id: "4", name: "User", type: "INTERFACE" },
+  { id: "1", name: "getUserInfo", type: "函数" },
+  { id: "2", name: "UserService", type: "类" },
+  { id: "3", name: "validateEmail", type: "函数" },
+  { id: "4", name: "User", type: "接口" },
 ]);
 
 // 文档结构
@@ -378,7 +379,7 @@ const documentTemplates = ref([
     id: "guide",
     title: "使用指南",
     description: "详细的使用教程和最佳实践",
-    icon: "Guide",
+    icon: "Monitor",
     color: "#E6A23C",
     tags: ["教程", "指南", "实践"],
   },
@@ -394,8 +395,10 @@ const documentTemplates = ref([
 
 // 计算属性
 const renderedContent = computed(() => {
-  // 这里应该使用markdown解析器，暂时返回HTML
-  return `<div class="markdown-content">${currentDocContent.value.replace(/\n/g, "<br>")}</div>`;
+  if (currentDocContent.value) {
+    return marked.parse(currentDocContent.value);
+  }
+  return "";
 });
 
 // 方法
@@ -423,38 +426,105 @@ const generateDocumentation = async () => {
     // 生成示例文档内容
     const selectedElement = availableElements.value.find((el) => el.id === selectedElementId.value);
 
-    currentDocContent.value = `# ${selectedElement?.name || "文档标题"}
+    currentDocContent.value = `# 函数: ${selectedElement?.name || "获取用户信息"}
+
+
 
 ## 概述
 
-这是一个自动生成的文档示例。
+\`${
+      selectedElement?.name
+    }\` 函数是用户服务模块的核心功能，负责从数据源中检索特定用户的详细信息。它被设计为健壮、高效且安全，支持多种查询选项以满足不同的业务需求。
 
-## 功能描述
+此函数首先会验证输入参数的有效性，然后与数据库进行异步通信。它还内置了缓存机制以优化重复查询的性能。
 
-${selectedElement?.name} 是一个 ${selectedElement?.type}，用于处理相关业务逻辑。
+---
 
-## 参数说明
+## 参数
 
-| 参数名 | 类型 | 必填 | 描述 |
-|--------|------|------|------|
-| param1 | string | 是 | 参数描述 |
-| param2 | number | 否 | 可选参数 |
+| 参数 | 类型 | 是否必需 | 描述 |
+| :--- | :--- | :--- | :--- |
+| \`userId\` | \`string\` | **是** | 要检索的用户的唯一标识符。不能为空或只包含空格。 |
+| \`options\` | \`object\` | 否 | 一个包含查询选项的对象，用于定制返回的数据。 |
+| \`options.includeProfile\` | \`boolean\` | 否 | 如果为 \`true\`，则在返回的用户对象中包含完整的用户个人资料。默认为 \`false\`。 |
+| \`options.useCache\` | \`boolean\` | 否 | 如果为 \`true\`，则尝试从缓存中获取数据，以提高性能。默认为 \`true\`。 |
+
+---
 
 ## 返回值
 
-返回处理结果对象。
+(\`Promise<User>\`): 一个解析为 \`User\` 对象的 Promise。
+
+### User 对象结构
+
+\`\`\`typescript
+interface User {
+  id: string;          // 用户ID
+  username: string;      // 用户名
+  email: string;         // 电子邮箱
+  createdAt: Date;       // 创建时间
+  profile?: UserProfile; // 可选的用户个人资料
+}
+\`\`\`
+
+---
+
+## 抛出异常
+
+- \`TypeError\`: 如果 \`userId\` 不是一个有效的字符串。
+- \`Error\`: 如果 \`userId\` 未提供或在数据库中找不到对应的用户。
+
+---
 
 ## 使用示例
 
-\`\`\`javascript
-const result = ${selectedElement?.name}('example', 123);
-console.log(result);
+### 1. 基本用法
+
+这是获取用户基本信息的最简单方式。
+
+\`\`\`typescript
+import { ${selectedElement?.name} } from './userService';
+
+async function fetchUser(id: string) {
+  try {
+    const user = await ${selectedElement?.name}(id);
+    console.log('成功获取用户:', user);
+  } catch (error) {
+    console.error('获取用户失败:', error.message);
+  }
+}
+
+fetchUser('user-12345');
 \`\`\`
 
-## 注意事项
+### 2. 高级用法 (包含个人资料)
 
-- 请确保参数格式正确
-- 建议进行错误处理
+传递 \`options\` 对象以获取更详细的用户数据。
+
+\`\`\`typescript
+async function fetchDetailedUser(id: string) {
+  try {
+    const user = await ${selectedElement?.name}(id, { includeProfile: true, useCache: false });
+    console.log('用户的详细信息:', user);
+  } catch (error) {
+    console.error('获取详细信息失败:', error.message);
+  }
+}
+
+fetchDetailedUser('user-67890');
+\`\`\`
+
+---
+
+## 性能考量
+
+- 此函数包含一个内部缓存（TTL: 5分钟）以减少数据库负载。可以通过设置 \`options.useCache\` 为 \`false\` 来绕过缓存。
+- 当请求完整的个人资料时 (\`includeProfile: true\`)，由于需要额外的数据连接，响应时间可能会稍长。
+
+## 安全注意事项
+
+- \`userId\` 参数在传递给数据库查询之前会进行严格的清理，以防止SQL注入攻击。
+- 返回的 \`User\` 对象会省略密码哈希和其他敏感字段。
 `;
 
     hasDocumentation.value = true;
@@ -681,9 +751,57 @@ onMounted(() => {
   background: #fff;
 }
 
-.markdown-content {
+:deep(.markdown-preview h1) {
+  font-size: 2em;
+  border-bottom: 1px solid #eaecef;
+  padding-bottom: 0.3em;
+  margin-bottom: 16px;
+}
+:deep(.markdown-preview h2) {
+  font-size: 1.5em;
+  border-bottom: 1px solid #eaecef;
+  padding-bottom: 0.3em;
+  margin-top: 24px;
+  margin-bottom: 16px;
+}
+:deep(.markdown-preview p) {
   line-height: 1.6;
-  color: #303133;
+  margin-bottom: 16px;
+}
+:deep(.markdown-preview code) {
+  background-color: rgba(27, 31, 35, 0.05);
+  border-radius: 3px;
+  font-size: 85%;
+  margin: 0;
+  padding: 0.2em 0.4em;
+  font-family: SFMono-Regular, Consolas, Liberation Mono, Menlo, monospace;
+}
+:deep(.markdown-preview pre > code) {
+  background-color: transparent;
+  border-radius: 0;
+  font-size: 100%;
+  margin: 0;
+  padding: 0;
+}
+:deep(.markdown-preview pre) {
+  background-color: #f6f8fa;
+  border-radius: 3px;
+  font-size: 85%;
+  line-height: 1.45;
+  overflow: auto;
+  padding: 16px;
+}
+:deep(.markdown-preview table) {
+  border-collapse: collapse;
+  width: 100%;
+  margin-bottom: 16px;
+}
+:deep(.markdown-preview th, .markdown-preview td) {
+  border: 1px solid #dfe2e5;
+  padding: 6px 13px;
+}
+:deep(.markdown-preview th) {
+  font-weight: 600;
 }
 
 /* 模板库 */

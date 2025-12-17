@@ -57,7 +57,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "文件分析失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -116,7 +116,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "项目分析失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -142,7 +142,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "获取代码元素失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -167,7 +167,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "获取函数调用图失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -188,7 +188,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "获取类继承关系失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -213,7 +213,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "获取依赖关系失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -234,7 +234,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "获取代码统计信息失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -283,7 +283,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "生成文档失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -316,7 +316,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "安全风险分析失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -346,7 +346,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "代码质量评估失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -382,7 +382,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "生成优化建议失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
@@ -415,7 +415,7 @@ export class CodeAnalysisController {
       res.status(500).json({
         success: false,
         message: "代码解释失败",
-        error: error.message,
+        error: error instanceof Error ? error.message : String(error),
       });
     }
   };
