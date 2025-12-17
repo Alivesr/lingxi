@@ -1,0 +1,84 @@
+version: "3.8"
+
+services:
+  # Neo4j 图数据库
+  neo4j:
+    image: neo4j:5.15-community
+    container_name: lingxi-neo4j
+    ports:
+      - "7474:7474" # HTTP
+      - "7687:7687" # Bolt
+    environment:
+      - NEO4J_AUTH=neo4j/lingxi123
+      - NEO4J_PLUGINS=["apoc"]
+      - NEO4J_dbms_security_procedures_unrestricted=apoc.*
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+      - neo4j_import:/var/lib/neo4j/import
+    networks:
+      - lingxi-network
+
+  # Redis 缓存数据库
+  redis:
+    image: redis:7-alpine
+    container_name: lingxi-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - lingxi-network
+    command: redis-server --appendonly yes
+
+  # 后端 API 服务
+  backend:
+    build:
+      context: ./lingxi-backend
+      dockerfile: Dockerfile
+    container_name: lingxi-backend
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USERNAME=neo4j
+      - NEO4J_PASSWORD=lingxi123
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL}
+    volumes:
+      - ./lingxi-backend/uploads:/app/uploads
+    depends_on:
+      - neo4j
+      - redis
+    networks:
+      - lingxi-network
+    restart: unless-stopped
+
+  # 前端 Web 服务
+  frontend:
+    build:
+      context: ./lingxi-frontend
+      dockerfile: Dockerfile
+    container_name: lingxi-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - lingxi-network
+    restart: unless-stopped
+
+volumes:
+  neo4j_data:
+  neo4j_logs:
+  neo4j_import:
+  redis_data:
+
+networks:
+  lingxi-network:
+    driver: bridge
+

@@ -1,0 +1,42 @@
+{
+  "name": "lingxi-backend",
+  "version": "1.0.0",
+  "description": "智能代码分析与知识图谱构建工具 - 后端API服务",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "nodemon --exec ts-node src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "code-analysis",
+    "knowledge-graph",
+    "ast-parser",
+    "documentation-generation",
+    "vulnerability-detection"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@babel/parser": "^7.26.2",
+    "@babel/traverse": "^7.26.2",
+    "@babel/types": "^7.26.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.1",
+    "ioredis": "^5.4.2",
+    "multer": "^1.4.5-lts.1",
+    "neo4j-driver": "^5.27.0",
+    "openai": "^4.73.1"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.0",
+    "@types/multer": "^1.4.13",
+    "@types/node": "^22.10.2",
+    "nodemon": "^3.1.9",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2"
+  }
+}
